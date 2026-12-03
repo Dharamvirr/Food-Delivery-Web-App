@@ -118,12 +118,30 @@ const sendTransactionalEmail = async ({ to, subject, text, html }) => {
     const resp = await fetch(process.env.EMAIL_WEBHOOK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to, subject, text, html }),
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        to,
+        subject,
+        text,
+        html,
+        secret: process.env.EMAIL_WEBHOOK_SECRET || "",
+      }),
+      signal: AbortSignal.timeout(12000),
     });
+    const rawText = await resp.text();
     if (!resp.ok) {
-      const errBody = await resp.text();
-      throw new Error(`Email webhook error (${resp.status}): ${errBody}`);
+      throw new Error(`Email webhook error (${resp.status}): ${rawText}`);
+    }
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && parsed.ok === false) {
+        throw new Error(parsed.error || "Email webhook rejected request");
+      }
+    } catch (parseErr) {
+      if (parseErr instanceof SyntaxError) {
+        // Non-JSON 2xx response from custom webhook is acceptable
+      } else {
+        throw parseErr;
+      }
     }
     return { sent: true, provider: "webhook" };
   }
