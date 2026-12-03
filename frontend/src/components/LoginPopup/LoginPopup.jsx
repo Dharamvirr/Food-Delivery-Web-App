@@ -121,7 +121,7 @@ const LoginPopup = ({ setShowLogin }) => {
     setIsSubmitting(true);
     setStatusMessage({ type: '', text: '' });
     try {
-      const response = await axios.post(`${url}/api/user/google`, { credential });
+      const response = await axios.post(`${url}/api/user/google`, { credential }, { timeout: 25000 });
       if (response.data.success) {
         setToken(response.data.token);
         if (response.data.user) setUser(response.data.user);
@@ -262,7 +262,7 @@ const LoginPopup = ({ setShowLogin }) => {
             ? { email: data.email.trim(), password: data.password }
             : { name: data.name.trim(), email: data.email.trim(), password: data.password };
 
-        const response = await axios.post(endpoint, payload);
+        const response = await axios.post(endpoint, payload, { timeout: 25000 });
         if (response.data.success) {
           setToken(response.data.token);
           if (response.data.user) setUser(response.data.user);
@@ -283,9 +283,11 @@ const LoginPopup = ({ setShowLogin }) => {
 
       // Forgot Password flow
       if (forgotStep === 'email') {
-        const response = await axios.post(`${url}/api/user/forgot-password`, {
-          email: data.email.trim(),
-        });
+        const response = await axios.post(
+          `${url}/api/user/forgot-password`,
+          { email: data.email.trim() },
+          { timeout: 25000 }
+        );
         if (response.data.success) {
           setForgotStep('reset');
           setStatusMessage({
@@ -302,11 +304,15 @@ const LoginPopup = ({ setShowLogin }) => {
           toast.error(response.data.message);
         }
       } else {
-        const response = await axios.post(`${url}/api/user/reset-password`, {
-          email: data.email.trim(),
-          otp: data.otp.trim(),
-          newPassword: data.newPassword,
-        });
+        const response = await axios.post(
+          `${url}/api/user/reset-password`,
+          {
+            email: data.email.trim(),
+            otp: data.otp.trim(),
+            newPassword: data.newPassword,
+          },
+          { timeout: 25000 }
+        );
         if (response.data.success) {
           toast.success(response.data.message || 'Password reset successful!');
           setData((prev) => ({
@@ -328,8 +334,10 @@ const LoginPopup = ({ setShowLogin }) => {
     } catch (error) {
       console.error('Auth error:', error);
       const errMsg =
-        error.response?.data?.message ||
-        'Failed to reach server. Please check your connection.';
+        error.code === 'ECONNABORTED'
+          ? 'Server request timed out. Please try again in a few seconds.'
+          : error.response?.data?.message ||
+            'Failed to reach server. Please check your connection.';
       setStatusMessage({ type: 'error', text: errMsg });
       toast.error(errMsg);
     } finally {
@@ -341,9 +349,11 @@ const LoginPopup = ({ setShowLogin }) => {
     if (isSubmitting || !data.email.trim()) return;
     setIsSubmitting(true);
     try {
-      const response = await axios.post(`${url}/api/user/forgot-password`, {
-        email: data.email.trim(),
-      });
+      const response = await axios.post(
+        `${url}/api/user/forgot-password`,
+        { email: data.email.trim() },
+        { timeout: 25000 }
+      );
       if (response.data.success) {
         setStatusMessage({
           type: response.data.emailSent ? 'success' : 'info',

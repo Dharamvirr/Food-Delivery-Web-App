@@ -38,7 +38,7 @@ const ResetPassword = ({ setShowLogin }) => {
         ...(tokenFromUrl ? { token: tokenFromUrl } : { otp: otp.trim() }),
       };
 
-      const response = await axios.post(`${url}/api/user/reset-password`, payload);
+      const response = await axios.post(`${url}/api/user/reset-password`, payload, { timeout: 25000 });
       if (response.data.success) {
         toast.success(response.data.message || 'Password reset successful!');
         navigate('/');

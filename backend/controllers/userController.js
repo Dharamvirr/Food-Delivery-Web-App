@@ -25,6 +25,12 @@ const safeCompareHashes = (a, b) => {
 };
 
 const getMailTransporter = () => {
+  const timeoutOpts = {
+    connectionTimeout: 7000,
+    greetingTimeout: 7000,
+    socketTimeout: 10000,
+  };
+
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
     const port = Number(process.env.SMTP_PORT || 587);
     return nodemailer.createTransport({
@@ -35,6 +41,7 @@ const getMailTransporter = () => {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,
       },
+      ...timeoutOpts,
     });
   }
 
@@ -45,10 +52,96 @@ const getMailTransporter = () => {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
       },
+      ...timeoutOpts,
     });
   }
 
   return null;
+};
+
+const sendTransactionalEmail = async ({ to, subject, text, html }) => {
+  const senderEmail =
+    process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || "no-reply@tomato-app.com";
+
+  // 1. Brevo HTTP API (Port 443 - works on Render Free Tier where SMTP ports are blocked)
+  if (process.env.BREVO_API_KEY) {
+    const resp = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "api-key": process.env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender: { name: "Tomato Food Delivery", email: senderEmail },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`Brevo API error (${resp.status}): ${errBody}`);
+    }
+    return { sent: true, provider: "brevo" };
+  }
+
+  // 2. Resend HTTP API (Port 443 - works on Render Free Tier)
+  if (process.env.RESEND_API_KEY) {
+    const fromHeader = process.env.RESEND_FROM || `Tomato Food Delivery <${senderEmail}>`;
+    const resp = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromHeader,
+        to: [to],
+        subject,
+        text,
+        html,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`Resend API error (${resp.status}): ${errBody}`);
+    }
+    return { sent: true, provider: "resend" };
+  }
+
+  // 3. Custom HTTPS Email Webhook (e.g. Google Apps Script Web App)
+  if (process.env.EMAIL_WEBHOOK_URL) {
+    const resp = await fetch(process.env.EMAIL_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to, subject, text, html }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`Email webhook error (${resp.status}): ${errBody}`);
+    }
+    return { sent: true, provider: "webhook" };
+  }
+
+  // 4. Nodemailer SMTP (works locally & on paid Render plans; Render Free Tier blocks ports 25/465/587)
+  const transporter = getMailTransporter();
+  if (transporter) {
+    await transporter.sendMail({
+      from: `"Tomato Food Delivery" <${senderEmail}>`,
+      to,
+      subject,
+      text,
+      html,
+    });
+    return { sent: true, provider: "smtp" };
+  }
+
+  return { sent: false, provider: null };
 };
 
 // Public auth configuration (safe values only)
@@ -250,48 +343,50 @@ const forgotPassword = async (req, res) => {
     const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
     const resetLink = `${frontendUrl}/reset-password?token=${rawToken}&email=${encodeURIComponent(normalizedEmail)}`;
 
-    const transporter = getMailTransporter();
-    if (transporter) {
-      const fromAddress =
-        process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER;
-      await transporter.sendMail({
-        from: `"Tomato Food Delivery" <${fromAddress}>`,
-        to: normalizedEmail,
-        subject: "Reset your Tomato password",
-        text: `Your Tomato password reset code is: ${otp}\n\nThis code expires in 15 minutes.\n\nOr reset directly via this link:\n${resetLink}\n\nIf you did not request this, you can safely ignore this email.`,
-        html: `
-          <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #f1f5f9; border-radius: 16px;">
-            <h2 style="color: #e23744; margin: 0 0 12px;">Tomato Password Reset</h2>
-            <p style="color: #334155; font-size: 15px; line-height: 1.5;">Use this 6-digit verification code to reset your password. It expires in <strong>15 minutes</strong>.</p>
-            <div style="margin: 20px 0; padding: 16px; background: #fef2f2; border: 1px dashed #e23744; border-radius: 12px; text-align: center; font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #0f172a;">
-              ${otp}
-            </div>
-            <p style="color: #334155; font-size: 14px;">Or click the button below to open the reset page directly:</p>
-            <p style="margin: 18px 0;">
-              <a href="${resetLink}" style="display: inline-block; padding: 12px 22px; background: #e23744; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 10px;">Reset Password</a>
-            </p>
-            <p style="color: #64748b; font-size: 12px;">If you did not request a password reset, you can safely ignore this email.</p>
+    const mailResult = await sendTransactionalEmail({
+      to: normalizedEmail,
+      subject: "Reset your Tomato password",
+      text: `Your Tomato password reset code is: ${otp}\n\nThis code expires in 15 minutes.\n\nOr reset directly via this link:\n${resetLink}\n\nIf you did not request this, you can safely ignore this email.`,
+      html: `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #f1f5f9; border-radius: 16px;">
+          <h2 style="color: #e23744; margin: 0 0 12px;">Tomato Password Reset</h2>
+          <p style="color: #334155; font-size: 15px; line-height: 1.5;">Use this 6-digit verification code to reset your password. It expires in <strong>15 minutes</strong>.</p>
+          <div style="margin: 20px 0; padding: 16px; background: #fef2f2; border: 1px dashed #e23744; border-radius: 12px; text-align: center; font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #0f172a;">
+            ${otp}
           </div>
-        `,
-      });
+          <p style="color: #334155; font-size: 14px;">Or click the button below to open the reset page directly:</p>
+          <p style="margin: 18px 0;">
+            <a href="${resetLink}" style="display: inline-block; padding: 12px 22px; background: #e23744; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 10px;">Reset Password</a>
+          </p>
+          <p style="color: #64748b; font-size: 12px;">If you did not request a password reset, you can safely ignore this email.</p>
+        </div>
+      `,
+    });
 
+    if (mailResult.sent) {
       return res.json({ success: true, emailSent: true, message: genericMessage });
     }
 
     // Mail transporter not configured: log to server console cleanly
     console.log(
-      `[Password Reset - SMTP Not Configured] Email: ${normalizedEmail} | 6-Digit Code: ${otp} | Link: ${resetLink}`
+      `[Password Reset - Email Not Configured] Email: ${normalizedEmail} | 6-Digit Code: ${otp} | Link: ${resetLink}`
     );
 
     return res.json({
       success: true,
       emailSent: false,
       message:
-        "Reset code generated, but SMTP email is not configured on the server yet. Check the backend console for the 6-digit code or configure EMAIL_USER/EMAIL_PASS in backend/.env.",
+        "Reset code generated, but email delivery is not configured on the server yet. Check the backend console for the 6-digit code or configure BREVO_API_KEY / EMAIL_USER.",
     });
   } catch (error) {
     console.error("Forgot password error:", error);
-    res.json({ success: false, message: "Error processing password reset request" });
+    const isTimeout = error?.code === "ETIMEDOUT" || error?.code === "ECONNREFUSED" || /timeout/i.test(error?.message || "");
+    res.json({
+      success: false,
+      message: isTimeout
+        ? "Email server timed out. On Render Free Tier, outbound SMTP ports (465/587) are blocked — set BREVO_API_KEY or RESEND_API_KEY in backend env vars."
+        : "Error processing password reset request",
+    });
   }
 };
 
