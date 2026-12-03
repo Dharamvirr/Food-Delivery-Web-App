@@ -11,7 +11,7 @@ const Navbar = ({ setShowLogin }) => {
   const [showSearch, setShowSearch] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
-  const { cartItems, token, setToken, getTotalCartAmount, favorites, setIsFavoriteFilter } = useContext(StoreContext);
+  const { cartItems, token, setToken, user, getTotalCartAmount, favorites, setIsFavoriteFilter } = useContext(StoreContext);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -150,8 +150,22 @@ const Navbar = ({ setShowLogin }) => {
                 onClick={() => setIsProfileOpen((prev) => !prev)}
                 title="Account Menu"
               >
-                <img src={assets.profile_icon} alt="Profile" />
+                <img
+                  src={user?.avatar || assets.profile_icon}
+                  alt={user?.name ? `${user.name} profile` : "Profile"}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => { e.currentTarget.src = assets.profile_icon; }}
+                />
                 <ul className='navbar-profile-dropdown' onClick={(e) => e.stopPropagation()}>
+                  {user && (
+                    <>
+                      <li className="navbar-profile-user-info">
+                        <strong>{user.name}</strong>
+                        <span>{user.email}</span>
+                      </li>
+                      <hr />
+                    </>
+                  )}
                   <li onClick={() => { setIsProfileOpen(false); handleOpenFavorites(); }}>
                     <span style={{ fontSize: "16px", marginRight: "8px" }}>❤️</span> <p>My Wishlist ({favorites ? favorites.length : 0})</p>
                   </li>

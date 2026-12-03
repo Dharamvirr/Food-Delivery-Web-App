@@ -1,6 +1,7 @@
 import React from 'react'
 import './Footer.css'
 import { assets } from '../../assets/assets'
+import { Link } from 'react-router-dom'
 
 const Footer = () => {
   return (
@@ -29,7 +30,8 @@ const Footer = () => {
                 <li><a href="/">Home</a></li>
                 <li><a href="#explore-menu">Explore Menu</a></li>
                 <li><a href="#app-download">Mobile App</a></li>
-                <li><a href="#footer">Privacy Policy</a></li>
+                <li><Link to="/privacy-policy">Privacy Policy</Link></li>
+                <li><Link to="/terms">Terms of Service</Link></li>
             </ul>
         </div>
         <div className="footer-content-right">

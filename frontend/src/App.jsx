@@ -13,6 +13,8 @@ import "react-toastify/dist/ReactToastify.css";
 import FoodDetail from "./pages/FoodDetail/FoodDetail.jsx";
 import FloatingCart from "./components/FloatingCart/FloatingCart.jsx";
 import AIChatBot from "./components/AIChatBot/AIChatBot.jsx";
+import ResetPassword from "./pages/ResetPassword/ResetPassword.jsx";
+import Legal from "./pages/Legal/Legal.jsx";
 
 const App = () => {
   const [showLogin, setShowLogin] = useState(false);
@@ -33,6 +35,9 @@ const App = () => {
           <Route path="/verify" element={<Verify />} />
           <Route path="/myorders" element={<MyOrders />} />
           <Route path="/food/:id" element={<FoodDetail />} />
+          <Route path="/reset-password" element={<ResetPassword setShowLogin={setShowLogin} />} />
+          <Route path="/privacy-policy" element={<Legal mode="privacy" />} />
+          <Route path="/terms" element={<Legal mode="terms" />} />
         </Routes>
       </div>
 

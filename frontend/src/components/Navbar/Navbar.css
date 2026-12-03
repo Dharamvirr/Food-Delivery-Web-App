@@ -256,6 +256,7 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
+  object-fit: cover;
   border: 2px solid var(--brand-primary, #e23744);
   display: block;
   transition: transform 0.2s ease;
@@ -310,6 +311,26 @@
   padding: 7px 10px;
   border-radius: 8px;
   transition: all 0.18s ease;
+}
+
+.navbar-profile-dropdown li.navbar-profile-user-info {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  cursor: default;
+  padding: 6px 10px;
+}
+
+.navbar-profile-dropdown li.navbar-profile-user-info strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.navbar-profile-dropdown li.navbar-profile-user-info span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+  word-break: break-all;
 }
 
 .navbar-profile-dropdown li img {

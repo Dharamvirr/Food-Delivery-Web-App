@@ -11,6 +11,8 @@ const StoreContextProvider = (props) => {
     const rawUrl = import.meta.env.VITE_API_URL || "http://localhost:4000";
     const url = (rawUrl || "").replace(/\/+$/, "");
     const [token, setToken] = useState("");
+    const [user, setUser] = useState(null);
+    const [googleClientId, setGoogleClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
     // Instant initial load: initialize with bundled data so initial paint is 0ms
     const [food_list, setFoodList] = useState(default_food_list);
     const [loadingFood, setLoadingFood] = useState(false);
@@ -247,17 +249,44 @@ const StoreContextProvider = (props) => {
         return false;
     };
 
+    // Fetch public auth config (e.g. Google Client ID if configured on backend)
+    const fetchAuthConfig = async () => {
+        if (import.meta.env.VITE_GOOGLE_CLIENT_ID) return;
+        try {
+            const response = await axios.get(url + "/api/user/auth-config");
+            if (response.data && response.data.success && response.data.googleClientId) {
+                setGoogleClientId(response.data.googleClientId);
+            }
+        } catch (err) {
+            console.error("Fetch auth config error:", err.message);
+        }
+    };
+
+    // Fetch current user profile
+    const fetchUserProfile = async (userToken) => {
+        try {
+            const response = await axios.get(url + "/api/user/profile", { headers: { token: userToken } });
+            if (response.data && response.data.success && response.data.user) {
+                setUser(response.data.user);
+            }
+        } catch (err) {
+            console.error("Fetch profile error:", err.message);
+        }
+    };
+
     useEffect(() => {
         async function loadData() {
             // Asynchronously sync all dishes with backend without blocking initial UI
             fetchFoodList(1, 50);
+            fetchAuthConfig();
             const savedToken = localStorage.getItem("token");
             if (savedToken) {
                 setToken(savedToken);
                 await Promise.all([
                     loadCartData(savedToken),
                     fetchFavorites(savedToken),
-                    fetchSavedAddresses(savedToken)
+                    fetchSavedAddresses(savedToken),
+                    fetchUserProfile(savedToken)
                 ]);
             }
         }
@@ -276,9 +305,11 @@ const StoreContextProvider = (props) => {
             fetchFavorites(token);
             fetchSavedAddresses(token);
             loadCartData(token);
+            fetchUserProfile(token);
         } else {
             setFavorites([]);
             setSavedAddresses([]);
+            setUser(null);
         }
     }, [token]);
 
@@ -296,6 +327,9 @@ const StoreContextProvider = (props) => {
         url,
         token,
         setToken,
+        user,
+        setUser,
+        googleClientId,
         currency,
         deliveryCharge,
         discount,
